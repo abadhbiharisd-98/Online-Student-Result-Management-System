@@ -1,0 +1,27 @@
+DirectoryIndex index.php index.html
+DirectorySlash Off
+Options -Indexes
+
+# Protect backup and raw SQL files from direct web access
+<FilesMatch "\.(original|sql|bak)$">
+    Require all denied
+</FilesMatch>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Strip internal Render port :10000 if ever present in Host header
+    RewriteCond %{HTTP_HOST} ^(.+):10000$ [NC]
+    RewriteRule ^(.*)$ https://%1/$1 [R=301,L]
+
+    # Route trailing-slash directory requests cleanly without Apache internal-port redirects
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteCond %{REQUEST_URI} ^(.+)/$
+    RewriteCond %{DOCUMENT_ROOT}%1/index.php -f
+    RewriteRule ^(.+)/$ /$1/index.php [L]
+</IfModule>
+
+<IfModule mod_headers.c>
+    Header always set X-Content-Type-Options "nosniff"
+    Header always set X-Frame-Options "SAMEORIGIN"
+</IfModule>

@@ -1,0 +1,181 @@
+<?php
+/**
+ * Database Connection Manager for Render + Aiven Cloud MySQL & PHP 8.x
+ */
+
+mysqli_report(MYSQLI_REPORT_OFF);
+
+if (!class_exists('DatabaseConnection')) {
+    class DatabaseConnection
+    {
+        private string $host;
+        private int $port;
+        private string $username;
+        private string $password;
+        private string $database;
+        private bool $useSsl;
+        private ?string $sslCa;
+        private string $baseUrl;
+        private ?mysqli $conn = null;
+        private ?string $lastError = null;
+        private ?int $lastErrno = null;
+
+        public function __construct()
+        {
+            $this->host     = $this->readEnv('DB_SERVER', 'localhost');
+            $this->port     = (int)$this->readEnv('DB_PORT', '3306');
+            $this->username = $this->readEnv('DB_USERNAME', 'root');
+            $this->password = $this->readEnv('DB_PASSWORD', '');
+            $this->database = $this->readEnv('DB_NAME', 'osrs_db');
+            $this->sslCa    = $this->readEnvNullable('DB_SSL_CA');
+            $this->baseUrl  = $this->resolveBaseUrl();
+
+            $sslEnv = strtolower(trim($this->readEnv('DB_SSL', '')));
+            if (in_array($sslEnv, ['1', 'true', 'yes', 'on', 'required'], true)) {
+                $this->useSsl = true;
+            } elseif (in_array($sslEnv, ['0', 'false', 'no', 'off', 'disabled'], true)) {
+                $this->useSsl = false;
+            } else {
+                // Auto-enable SSL for non-local cloud hosts (e.g., Aiven MySQL)
+                $this->useSsl = !in_array(strtolower($this->host), ['localhost', '127.0.0.1', '::1'], true);
+            }
+
+            if (!defined('BASE_URL')) {
+                define('BASE_URL', $this->baseUrl);
+            }
+        }
+
+        private function readEnv(string $key, string $default = ''): string
+        {
+            $val = getenv($key);
+            if ($val !== false && $val !== '') {
+                return (string)$val;
+            }
+            if (isset($_ENV[$key]) && $_ENV[$key] !== '') {
+                return (string)$_ENV[$key];
+            }
+            if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
+                return (string)$_SERVER[$key];
+            }
+            return $default;
+        }
+
+        private function readEnvNullable(string $key): ?string
+        {
+            $val = $this->readEnv($key, '');
+            return $val !== '' ? $val : null;
+        }
+
+        private function resolveBaseUrl(): string
+        {
+            $envBase = trim($this->readEnv('BASE_URL', ''));
+            if ($envBase !== '') {
+                return rtrim($envBase, '/');
+            }
+
+            $proto = 'http';
+            if (!empty($_SERVER['HTTP_X_FORWARDED_PROTO'])) {
+                $proto = strtolower(explode(',', $_SERVER['HTTP_X_FORWARDED_PROTO'])[0]);
+            } elseif (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') {
+                $proto = 'https';
+            }
+
+            $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
+            // Strip internal Render port :10000 if ever forwarded
+            $host = preg_replace('/:10000$/', '', $host);
+
+            return $proto . '://' . $host;
+        }
+
+        public function connect(): ?mysqli
+        {
+            if ($this->conn instanceof mysqli) {
+                return $this->conn;
+            }
+
+            $mysqli = mysqli_init();
+            if (!$mysqli) {
+                $this->lastError = 'mysqli_init() failed.';
+                return null;
+            }
+
+            $mysqli->options(MYSQLI_OPT_CONNECT_TIMEOUT, 10);
+
+            $flags = 0;
+            if ($this->useSsl) {
+                $caPath = null;
+                if ($this->sslCa !== null) {
+                    if (str_contains($this->sslCa, 'BEGIN CERTIFICATE')) {
+                        $tmpCa = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'aiven_mysql_ca.pem';
+                        @file_put_contents($tmpCa, $this->sslCa);
+                        if (is_file($tmpCa)) {
+                            $caPath = $tmpCa;
+                        }
+                    } elseif (is_file($this->sslCa)) {
+                        $caPath = $this->sslCa;
+                    }
+                }
+
+                if ($caPath !== null) {
+                    $mysqli->ssl_set(null, null, $caPath, null, null);
+                    $flags = MYSQLI_CLIENT_SSL;
+                } else {
+                    if (defined('MYSQLI_OPT_SSL_VERIFY_SERVER_CERT')) {
+                        $mysqli->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, false);
+                    }
+                    $mysqli->ssl_set(null, null, null, null, null);
+                    $flags = MYSQLI_CLIENT_SSL;
+                    if (defined('MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT')) {
+                        $flags |= MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT;
+                    }
+                }
+            }
+
+            try {
+                $ok = @$mysqli->real_connect(
+                    $this->host,
+                    $this->username,
+                    $this->password,
+                    $this->database,
+                    $this->port,
+                    null,
+                    $flags
+                );
+            } catch (\Throwable $e) {
+                $this->lastErrno = (int)$e->getCode();
+                $this->lastError = $e->getMessage();
+                return null;
+            }
+
+            if (!$ok || $mysqli->connect_errno) {
+                $this->lastErrno = $mysqli->connect_errno;
+                $this->lastError = $mysqli->connect_error ?: 'Database connection failed.';
+                return null;
+            }
+
+            @$mysqli->set_charset('utf8mb4');
+            $this->conn = $mysqli;
+            return $this->conn;
+        }
+
+        public function getHost(): string { return $this->host; }
+        public function getPort(): int { return $this->port; }
+        public function getDatabase(): string { return $this->database; }
+        public function getUsername(): string { return $this->username; }
+        public function isSslEnabled(): bool { return $this->useSsl; }
+        public function getBaseUrl(): string { return $this->baseUrl; }
+        public function getLastError(): ?string { return $this->lastError; }
+        public function getLastErrno(): ?int { return $this->lastErrno; }
+    }
+}
+
+if (!isset($dbManager) || !($dbManager instanceof DatabaseConnection)) {
+    $dbManager = new DatabaseConnection();
+}
+
+if (!isset($conn) || !($conn instanceof mysqli) || @$conn->connect_errno) {
+    $conn = $dbManager->connect();
+}
+
+$db_connected = ($conn instanceof mysqli && !$conn->connect_errno);
+$db_error     = $db_connected ? null : ($dbManager->getLastError() ?? 'Unable to connect to MySQL server.');

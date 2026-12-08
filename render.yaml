@@ -1,0 +1,23 @@
+services:
+  - type: web
+    name: osrs-result-system
+    env: docker
+    dockerfilePath: ./Dockerfile
+    plan: free
+    autoDeploy: true
+    healthCheckPath: /login.php
+    envVars:
+      - key: DB_SERVER
+        sync: false
+      - key: DB_PORT
+        value: "26284"
+      - key: DB_USERNAME
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        value: "defaultdb"
+      - key: DB_SSL
+        value: "true"
+      - key: BASE_URL
+        sync: false
