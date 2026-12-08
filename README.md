@@ -6,10 +6,10 @@ A PHP 8.2 / MySQLi web application for managing classes, subjects, students, and
 
 ## Live Application URL
 
-- **Render Web Service URL:** `https://osrs-result-system.onrender.com` *(update with your actual Render service URL after blueprint/service deploy)*
-- **1-Click DB Installer:** `<LIVE_URL>/db_setup.php`
-- **Health Check Endpoint (JSON):** `<LIVE_URL>/db_setup.php?health=1`
-- **Admin Login Page:** `<LIVE_URL>/login.php`
+- **Render Web Service URL:** `https://online-student-result-management-system.onrender.com`
+- **1-Click DB Installer:** `https://online-student-result-management-system.onrender.com/db_setup.php`
+- **Health Check Endpoint (JSON):** `https://online-student-result-management-system.onrender.com/db_setup.php?health=1`
+- **Admin Login Page:** `https://online-student-result-management-system.onrender.com/login.php`
 
 ---
 
@@ -37,7 +37,7 @@ Configure these environment variables in your Render Web Service (or during `ren
 | `DB_PASSWORD` | `<your-aiven-password>` | Aiven MySQL password |
 | `DB_NAME` | `defaultdb` | Target database name in Aiven |
 | `DB_SSL` | `true` | Enables `mysqli_init()` + `MYSQLI_CLIENT_SSL` |
-| `BASE_URL` | `https://osrs-result-system.onrender.com` | Public HTTPS URL of your Render app |
+| `BASE_URL` | `https://online-student-result-management-system.onrender.com` | Public HTTPS URL of your Render app |
 
 *(Optional)* `DB_SSL_CA`: Path or PEM contents of Aiven CA certificate if strict CA verification is desired.
 
