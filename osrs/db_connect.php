@@ -201,8 +201,54 @@ if (!class_exists('DatabaseConnection')) {
             }
 
             @$mysqli->set_charset('utf8mb4');
+
+            // If connected to shared defaultdb that belongs to other apps (missing OSRS 'classes' table),
+            // automatically switch to dedicated 'osrs_db' if it already exists on the server.
+            if (strtolower($this->database) === 'defaultdb') {
+                $chkClasses = @$mysqli->query("SHOW TABLES LIKE 'classes'");
+                $hasClasses = ($chkClasses && $chkClasses instanceof mysqli_result && $chkClasses->num_rows > 0);
+                if (!$hasClasses) {
+                    $chkOsrsDb = @$mysqli->query("SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA WHERE SCHEMA_NAME = 'osrs_db'");
+                    if ($chkOsrsDb && $chkOsrsDb instanceof mysqli_result && $chkOsrsDb->num_rows > 0) {
+                        if (@$mysqli->select_db('osrs_db')) {
+                            $this->database = 'osrs_db';
+                        }
+                    }
+                }
+            }
+
             $this->conn = $mysqli;
             return $this->conn;
+        }
+
+        public function connectServerOnly(): ?mysqli
+        {
+            $mysqli = mysqli_init();
+            if (!$mysqli) {
+                return null;
+            }
+            $mysqli->options(MYSQLI_OPT_CONNECT_TIMEOUT, 10);
+            $flags = 0;
+            if ($this->useSsl) {
+                if (defined('MYSQLI_OPT_SSL_VERIFY_SERVER_CERT')) {
+                    $mysqli->options(MYSQLI_OPT_SSL_VERIFY_SERVER_CERT, false);
+                }
+                $mysqli->ssl_set(null, null, null, null, null);
+                $flags = MYSQLI_CLIENT_SSL;
+                if (defined('MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT')) {
+                    $flags |= MYSQLI_CLIENT_SSL_DONT_VERIFY_SERVER_CERT;
+                }
+            }
+            try {
+                $ok = @$mysqli->real_connect($this->host, $this->username, $this->password, '', $this->port, null, $flags);
+                if ($ok && !$mysqli->connect_errno) {
+                    @$mysqli->set_charset('utf8mb4');
+                    return $mysqli;
+                }
+            } catch (\Throwable $e) {
+                return null;
+            }
+            return null;
         }
 
         public function getHost(): string { return $this->host; }

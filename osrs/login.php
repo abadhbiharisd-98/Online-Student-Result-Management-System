@@ -10,9 +10,12 @@ include('./db_connect.php');
 ob_start();
 $db_ready = false;
 if ($conn instanceof mysqli) {
+    $cls_chk = $conn->query("SHOW TABLES LIKE 'classes'");
     $system_qry = $conn->query("SELECT * FROM system_settings LIMIT 1");
     if ($system_qry && $system_qry instanceof mysqli_result) {
-        $db_ready = true;
+        if ($cls_chk && $cls_chk instanceof mysqli_result && $cls_chk->num_rows > 0) {
+            $db_ready = true;
+        }
         if ($system_qry->num_rows > 0) {
             $system = $system_qry->fetch_array();
             if (is_array($system)) {

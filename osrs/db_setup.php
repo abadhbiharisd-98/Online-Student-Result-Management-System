@@ -239,35 +239,51 @@ if (isset($_GET['health']) || (isset($_GET['format']) && $_GET['format'] === 'js
 $importResult = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'import_db') {
     $dropExisting = isset($_POST['drop_existing']) && $_POST['drop_existing'] === '1';
+    $targetDb = trim((string)($_POST['target_db'] ?? 'osrs_db'));
+    if (!preg_match('/^[a-zA-Z0-9_]+$/', $targetDb)) {
+        $targetDb = 'osrs_db';
+    }
     $logs = [];
     $errors = [];
     $executed = 0;
 
-    if (!($conn instanceof mysqli) || $conn->connect_errno) {
+    $setupConn = ($conn instanceof mysqli && !$conn->connect_errno) ? $conn : $dbManager->connectServerOnly();
+
+    if (!($setupConn instanceof mysqli) || $setupConn->connect_errno) {
         $errors[] = 'Database connection is not active: ' . ($dbManager->getLastError() ?? 'Unknown error');
     } elseif (!is_file($sqlFilePath)) {
         $errors[] = 'SQL dump file not found at: ' . $sqlFilePath;
     } else {
-        $rawSql = file_get_contents($sqlFilePath);
-        if ($rawSql === false || trim($rawSql) === '') {
-            $errors[] = 'SQL dump file is empty or unreadable.';
+        if ($setupConn->query("CREATE DATABASE IF NOT EXISTS `{$targetDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")) {
+            $logs[] = "Ensured database `{$targetDb}` exists.";
         } else {
+            $errors[] = "Could not create database `{$targetDb}`: {$setupConn->error}";
+        }
+
+        if (empty($errors) && !$setupConn->select_db($targetDb)) {
+            $errors[] = "Could not select database `{$targetDb}`: {$setupConn->error}";
+        }
+
+        $rawSql = empty($errors) ? file_get_contents($sqlFilePath) : false;
+        if (empty($errors) && ($rawSql === false || trim($rawSql) === '')) {
+            $errors[] = 'SQL dump file is empty or unreadable.';
+        } elseif (empty($errors)) {
             $statements = prepareStatementsForAiven(parseSqlStatements($rawSql));
 
-            @$conn->query("SET FOREIGN_KEY_CHECKS = 0");
-            @$conn->query("SET SESSION sql_require_primary_key = 0");
+            @$setupConn->query("SET FOREIGN_KEY_CHECKS = 0");
+            @$setupConn->query("SET SESSION sql_require_primary_key = 0");
             $logs[] = 'Enabled SET FOREIGN_KEY_CHECKS = 0 for clean import.';
 
             if ($dropExisting) {
                 foreach (array_reverse($expectedTables) as $tbl) {
-                    if ($conn->query("DROP TABLE IF EXISTS `{$tbl}`")) {
-                        $logs[] = "Dropped existing table `{$tbl}` (if present).";
+                    if ($setupConn->query("DROP TABLE IF EXISTS `{$tbl}`")) {
+                        $logs[] = "Dropped existing table `{$tbl}` in `{$targetDb}` (if present).";
                     }
                 }
             }
 
             foreach ($statements as $stmt) {
-                $ok = @$conn->query($stmt);
+                $ok = @$setupConn->query($stmt);
                 if ($ok) {
                     $executed++;
                     if (preg_match('/^CREATE\s+TABLE\s+`?([a-zA-Z0-9_]+)`?/i', $stmt, $m)) {
@@ -276,34 +292,40 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'impor
                         $logs[] = "Inserted seed rows into `{$m[1]}`.";
                     }
                 } else {
-                    // Ignore duplicate primary key (1068) if already injected inline for Aiven
-                    if ($conn->errno === 1068) {
+                    if ($setupConn->errno === 1068) {
                         $executed++;
                         continue;
                     }
-                    // Ignore table already exists (1050) if user chose non-destructive import
-                    if (!$dropExisting && $conn->errno === 1050) {
+                    if (!$dropExisting && $setupConn->errno === 1050) {
                         $logs[] = 'Skipped existing table (already exists).';
                         continue;
                     }
-                    $errors[] = "SQL Error ({$conn->errno}): {$conn->error} — Statement: " . substr($stmt, 0, 120);
+                    $errors[] = "SQL Error ({$setupConn->errno}): {$setupConn->error} — Statement: " . substr($stmt, 0, 120);
                 }
             }
 
-            @$conn->query("SET FOREIGN_KEY_CHECKS = 1");
+            @$setupConn->query("SET FOREIGN_KEY_CHECKS = 1");
             $logs[] = 'Restored SET FOREIGN_KEY_CHECKS = 1.';
+            $dbManager = new DatabaseConnection();
+            $conn = $dbManager->connect();
         }
     }
 
     $importResult = [
         'success' => empty($errors),
         'executed' => $executed,
+        'target_db' => $targetDb,
         'logs' => $logs,
         'errors' => $errors,
     ];
 }
 
 $health = inspectDatabaseHealth($conn, $dbManager, $expectedTables);
+$sharedDefaultDbWarning = (
+    strtolower($health['database'] ?? '') === 'defaultdb' &&
+    count($health['tables']) > 10 &&
+    !empty($health['missing_tables'])
+);
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -468,17 +490,28 @@ $health = inspectDatabaseHealth($conn, $dbManager, $expectedTables);
             </table>
         </div>
 
+        <?php if ($sharedDefaultDbWarning): ?>
+            <div class="alert alert-warning">
+                <strong>Shared Database Detected (<code>defaultdb</code>):</strong>
+                <code>defaultdb</code> already contains tables from another project. Click <strong>Create <code>osrs_db</code> &amp; 1-Click Import</strong> below to create a clean dedicated <code>osrs_db</code> database without touching your other project's data!
+            </div>
+        <?php endif; ?>
+
         <div class="d-flex flex-wrap align-items-center justify-content-between border-top pt-3">
             <form method="post" class="mb-2 mb-md-0">
                 <input type="hidden" name="action" value="import_db">
+                <div class="form-group mb-2">
+                    <label for="target_db" class="small font-weight-bold mb-1">Target Database Name (auto-created if missing):</label>
+                    <input type="text" class="form-control form-control-sm" style="max-width: 260px;" id="target_db" name="target_db" value="osrs_db" required>
+                </div>
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="checkbox" name="drop_existing" value="1" id="drop_existing" checked>
                     <label class="form-check-label small" for="drop_existing">
-                        Drop existing tables before clean import (fresh install from <code>database/osrs_db.sql</code>)
+                        Drop existing OSRS tables inside target DB before clean import (<code>database/osrs_db.sql</code>)
                     </label>
                 </div>
-                <button type="submit" class="btn btn-primary" <?php echo !$health['db_connected'] ? 'disabled' : ''; ?>>
-                    <i class="fas fa-cloud-upload-alt mr-1"></i> 1-Click Import Database
+                <button type="submit" class="btn btn-primary" <?php echo (!$health['db_connected'] && !$dbManager->connectServerOnly()) ? 'disabled' : ''; ?>>
+                    <i class="fas fa-cloud-upload-alt mr-1"></i> Create DB &amp; 1-Click Import
                 </button>
                 <a href="db_setup.php?health=1" target="_blank" class="btn btn-outline-secondary ml-2">
                     <i class="fas fa-code mr-1"></i> JSON Health Check
