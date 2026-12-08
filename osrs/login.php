@@ -44,33 +44,55 @@ ob_end_flush();
 
 </head>
 <style>
-	body{
+	body.login-theme-body {
 		width: 100%;
-	    height: calc(100%);
+	    height: 100%;
 	    position: fixed;
-	    top:0;
+	    top: 0;
 	    left: 0;
-      align-items:center !important;
-	    /*background: #007bff;*/
+      align-items: center !important;
+	    background: radial-gradient(circle at top left, #1d4ed8 0%, #0f172a 48%, #0f766e 100%) !important;
 	}
 	main#main{
 		width:100%;
 		height: calc(100%);
 		display: flex;
 	}
-
+  .login-card-modern {
+    border-radius: 16px !important;
+    border: 1px solid rgba(255, 255, 255, 0.2) !important;
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45) !important;
+    background: rgba(255, 255, 255, 0.97) !important;
+  }
+  .login-brand-badge {
+    width: 60px;
+    height: 60px;
+    border-radius: 16px;
+    background: linear-gradient(135deg, #2563eb, #4f46e5);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.6rem;
+    box-shadow: 0 10px 25px rgba(37, 99, 235, 0.35);
+    margin-bottom: 12px;
+  }
 </style>
 
-<body class="bg-dark">
+<body class="login-theme-body">
 
 
   <main id="main" >
   	
-  		<div class="align-self-center w-100">
-		<h4 class="text-white text-center"><b><?php echo htmlspecialchars($_SESSION['system']['name']) ?> - Admin</b></h4>
-  		<div id="login-center" class="bg-dark row justify-content-center">
-  			<div class="card col-md-4">
-  				<div class="card-body">
+  		<div class="align-self-center w-100 px-3">
+        <div class="text-center mb-3">
+          <div class="login-brand-badge"><i class="fas fa-graduation-cap"></i></div>
+          <h4 class="text-white font-weight-bold mb-1"><?php echo htmlspecialchars($_SESSION['system']['name']) ?></h4>
+          <p class="text-light small mb-0" style="opacity: 0.8;">Admin Portal &amp; Student Result Lookup</p>
+        </div>
+  		<div id="login-center" class="row justify-content-center">
+  			<div class="card col-md-4 login-card-modern">
+  				<div class="card-body p-4">
             <?php if (!$db_connected || !$db_ready): ?>
             <div class="alert alert-warning small">
               <strong>Database Setup Needed:</strong>

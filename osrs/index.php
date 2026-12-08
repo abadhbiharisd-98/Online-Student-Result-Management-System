@@ -134,10 +134,10 @@ include 'header.php';
 
   <!-- Main Footer -->
   <footer class="main-footer">
-    <strong>1 source code <a href="https://1sourcecodr.blogspot.com/">Link</a>.</strong>
+    <strong>&copy; <?php echo date('Y'); ?> <?php echo htmlspecialchars($_SESSION['system']['name'] ?? 'Online Student Result System') ?>.</strong> All rights reserved.
    
     <div class="float-right d-none d-sm-inline-block">
-      <b><?php echo $_SESSION['system']['name'] ?></b>
+      <b>Admin Portal</b>
     </div>
   </footer>
 </div>
