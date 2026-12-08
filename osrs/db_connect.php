@@ -16,25 +16,44 @@ if (!class_exists('DatabaseConnection')) {
         private bool $useSsl;
         private ?string $sslCa;
         private string $baseUrl;
+        private array $envSources = [];
         private ?mysqli $conn = null;
         private ?string $lastError = null;
         private ?int $lastErrno = null;
 
         public function __construct()
         {
-            $this->host     = $this->readEnv('DB_SERVER', 'localhost');
-            $this->port     = (int)$this->readEnv('DB_PORT', '3306');
-            $this->username = $this->readEnv('DB_USERNAME', 'root');
-            $this->password = $this->readEnv('DB_PASSWORD', '');
-            $this->database = $this->readEnv('DB_NAME', 'osrs_db');
+            $uri = $this->readFirstEnv(['DATABASE_URL', 'MYSQL_URL', 'AIVEN_MYSQL_URI', 'DB_URL'], '');
+            $parsed = [];
+            if ($uri !== '') {
+                $parts = @parse_url($uri);
+                if (is_array($parts)) {
+                    $parsed = $parts;
+                    $this->envSources['uri'] = true;
+                }
+            }
+
+            $this->host     = $this->resolveEnvOrParsed(['DB_SERVER', 'DB_HOST', 'MYSQL_HOST'], $parsed['host'] ?? null, 'localhost', 'host');
+            $this->port     = (int)$this->resolveEnvOrParsed(['DB_PORT', 'MYSQL_PORT'], isset($parsed['port']) ? (string)$parsed['port'] : null, '3306', 'port');
+            $this->username = $this->resolveEnvOrParsed(['DB_USERNAME', 'DB_USER', 'MYSQL_USER'], isset($parsed['user']) ? urldecode($parsed['user']) : null, 'root', 'username');
+            $this->password = $this->resolveEnvOrParsed(['DB_PASSWORD', 'DB_PASS', 'MYSQL_PASSWORD'], isset($parsed['pass']) ? urldecode($parsed['pass']) : null, '', 'password');
+
+            $parsedDb = isset($parsed['path']) ? ltrim((string)$parsed['path'], '/') : null;
+            if ($parsedDb === '') {
+                $parsedDb = null;
+            }
+            $this->database = $this->resolveEnvOrParsed(['DB_NAME', 'DB_DATABASE', 'MYSQL_DATABASE'], $parsedDb, 'osrs_db', 'database');
+
             $this->sslCa    = $this->readEnvNullable('DB_SSL_CA');
             $this->baseUrl  = $this->resolveBaseUrl();
 
-            $sslEnv = strtolower(trim($this->readEnv('DB_SSL', '')));
+            $sslEnv = strtolower(trim($this->readFirstEnv(['DB_SSL', 'MYSQL_SSL'], '')));
             if (in_array($sslEnv, ['1', 'true', 'yes', 'on', 'required'], true)) {
                 $this->useSsl = true;
             } elseif (in_array($sslEnv, ['0', 'false', 'no', 'off', 'disabled'], true)) {
                 $this->useSsl = false;
+            } elseif (isset($parsed['query']) && stripos($parsed['query'], 'ssl-mode=REQUIRED') !== false) {
+                $this->useSsl = true;
             } else {
                 // Auto-enable SSL for non-local cloud hosts (e.g., Aiven MySQL)
                 $this->useSsl = !in_array(strtolower($this->host), ['localhost', '127.0.0.1', '::1'], true);
@@ -57,6 +76,34 @@ if (!class_exists('DatabaseConnection')) {
             if (isset($_SERVER[$key]) && $_SERVER[$key] !== '') {
                 return (string)$_SERVER[$key];
             }
+            return $default;
+        }
+
+        private function readFirstEnv(array $keys, string $default = ''): string
+        {
+            foreach ($keys as $key) {
+                $val = $this->readEnv($key, '');
+                if ($val !== '') {
+                    return $val;
+                }
+            }
+            return $default;
+        }
+
+        private function resolveEnvOrParsed(array $keys, ?string $parsedVal, string $default, string $label): string
+        {
+            foreach ($keys as $key) {
+                $val = $this->readEnv($key, '');
+                if ($val !== '') {
+                    $this->envSources[$label] = $key;
+                    return $val;
+                }
+            }
+            if ($parsedVal !== null && $parsedVal !== '') {
+                $this->envSources[$label] = 'DATABASE_URL';
+                return $parsedVal;
+            }
+            $this->envSources[$label] = 'default';
             return $default;
         }
 
@@ -164,6 +211,7 @@ if (!class_exists('DatabaseConnection')) {
         public function getUsername(): string { return $this->username; }
         public function isSslEnabled(): bool { return $this->useSsl; }
         public function getBaseUrl(): string { return $this->baseUrl; }
+        public function getEnvSources(): array { return $this->envSources; }
         public function getLastError(): ?string { return $this->lastError; }
         public function getLastErrno(): ?int { return $this->lastErrno; }
     }

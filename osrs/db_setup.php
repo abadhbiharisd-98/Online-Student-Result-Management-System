@@ -39,6 +39,7 @@ function inspectDatabaseHealth(?mysqli $conn, DatabaseConnection $dbManager, arr
         'missing_tables' => $expectedTables,
         'admin_exists' => false,
         'admin_username' => null,
+        'env_sources' => $dbManager->getEnvSources(),
         'error' => $dbManager->getLastError(),
     ];
 
@@ -383,7 +384,24 @@ $health = inspectDatabaseHealth($conn, $dbManager, $expectedTables);
                     </tr>
                     <tr>
                         <th>MySQL Host &amp; Port</th>
-                        <td><code><?php echo htmlspecialchars($health['host'] . ':' . $health['port']); ?></code></td>
+                        <td>
+                            <code><?php echo htmlspecialchars($health['host'] . ':' . $health['port']); ?></code>
+                            <?php if (($health['env_sources']['host'] ?? 'default') === 'default'): ?>
+                                <span class="badge badge-danger ml-2">DB_SERVER not set in Render Environment!</span>
+                            <?php endif; ?>
+                        </td>
+                    </tr>
+                    <tr>
+                        <th>MySQL Username &amp; Password</th>
+                        <td>
+                            <code><?php echo htmlspecialchars($health['username']); ?></code>
+                            <?php if (($health['env_sources']['username'] ?? 'default') === 'default'): ?>
+                                <span class="badge badge-warning ml-1">DB_USERNAME not set</span>
+                            <?php endif; ?>
+                            <?php if (($health['env_sources']['password'] ?? 'default') === 'default'): ?>
+                                <span class="badge badge-warning ml-1">DB_PASSWORD not set</span>
+                            <?php endif; ?>
+                        </td>
                     </tr>
                     <tr>
                         <th>Database Name</th>
