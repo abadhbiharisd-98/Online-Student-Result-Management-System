@@ -7,17 +7,11 @@ services:
     autoDeploy: true
     healthCheckPath: /login.php
     envVars:
-      - key: DB_SERVER
+      - key: CF_API_TOKEN
         sync: false
-      - key: DB_PORT
-        value: "26284"
-      - key: DB_USERNAME
+      - key: CF_ACCOUNT_ID
         sync: false
-      - key: DB_PASSWORD
+      - key: CF_D1_DATABASE_ID
         sync: false
-      - key: DB_NAME
-        value: "defaultdb"
-      - key: DB_SSL
-        value: "true"
       - key: BASE_URL
         sync: false

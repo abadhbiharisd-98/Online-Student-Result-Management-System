@@ -4,8 +4,8 @@ if (session_status() === PHP_SESSION_NONE) {
     session_start();
 }
 if(isset($_GET['id'])){
-$user = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM users where id =".intval($_GET['id'])) : false;
-if($user && $user instanceof mysqli_result && $user->num_rows > 0){
+$user = is_db_conn($conn) ? $conn->query("SELECT * FROM users where id =".intval($_GET['id'])) : false;
+if(is_db_result($user) && $user->num_rows > 0){
 	foreach($user->fetch_array() as $k =>$v){
 		$meta[$k] = $v;
 	}

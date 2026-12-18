@@ -13,8 +13,8 @@
                 <select name="student_id" id="student_id" class="form-control select2 select2-sm" required>
                   <option></option> 
                   <?php 
-                        $classes = ($conn instanceof mysqli) ? $conn->query("SELECT s.*,concat(c.level,'-',c.section) as class,concat(firstname,' ',middlename,' ',lastname) as name FROM students s inner join classes c on c.id = s.class_id order by concat(firstname,' ',middlename,' ',lastname) asc ") : false;
-                        if($classes && $classes instanceof mysqli_result):
+                        $classes = is_db_conn($conn) ? $conn->query("SELECT s.*,concat(c.level,'-',c.section) as class,concat(firstname,' ',middlename,' ',lastname) as name FROM students s inner join classes c on c.id = s.class_id order by concat(firstname,' ',middlename,' ',lastname) asc ") : false;
+                        if(is_db_result($classes)):
                         while($row = $classes->fetch_array()):
                   ?>
                         <option value="<?php echo $row['id'] ?>" data-class_id='<?php echo $row['class_id'] ?>'  data-class='<?php echo $row['class'] ?>' <?php echo isset($student_id) && $student_id == $row['id'] ? "selected" : '' ?>><?php echo $row['student_code'].' | '.ucwords($row['name']) ?></option>
@@ -34,8 +34,8 @@
 	                <select name="" id="subject_id" class="form-control select2 select2-sm input-sm">
 	                  <option></option> 
 	                  <?php 
-	                        $classes = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM subjects order by subject asc ") : false;
-	                        if($classes && $classes instanceof mysqli_result):
+	                        $classes = is_db_conn($conn) ? $conn->query("SELECT * FROM subjects order by subject asc ") : false;
+	                        if(is_db_result($classes)):
 	                        while($row = $classes->fetch_array()):
 	                  ?>
 	                        <option value="<?php echo $row['id'] ?>" data-json='<?php echo json_encode($row) ?>'><?php echo $row['subject_code'].' | '.ucwords($row['subject']) ?></option>
@@ -63,8 +63,8 @@
             	<tbody>
             		<?php if(isset($id)): ?>
             		<?php 
-            			$items=($conn instanceof mysqli) ? $conn->query("SELECT r.*,s.subject_code,s.subject,s.id as sid FROM result_items r inner join subjects s on s.id = r.subject_id where result_id = ".intval($id)." order by s.subject_code asc") : false;
-            			if($items && $items instanceof mysqli_result):
+            			$items=is_db_conn($conn) ? $conn->query("SELECT r.*,s.subject_code,s.subject,s.id as sid FROM result_items r inner join subjects s on s.id = r.subject_id where result_id = ".intval($id)." order by s.subject_code asc") : false;
+            			if(is_db_result($items)):
             			while($row = $items->fetch_assoc()):
             		?>
             		<tr data-id="<?php echo $row['sid'] ?>">

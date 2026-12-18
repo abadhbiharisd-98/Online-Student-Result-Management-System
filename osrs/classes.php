@@ -24,8 +24,8 @@
 				<tbody>
 					<?php
 					$i = 1;
-					$qry = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM classes order by level asc, section asc ") : false;
-					if($qry && $qry instanceof mysqli_result):
+					$qry = is_db_conn($conn) ? $conn->query("SELECT * FROM classes order by level asc, section asc ") : false;
+					if(is_db_result($qry)):
 					while($row= $qry->fetch_assoc()):
 					?>
 					<tr>

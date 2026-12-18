@@ -5,18 +5,18 @@ $totalClasses = 0;
 $totalSubjects = 0;
 $totalResults = 0;
 
-if ($conn instanceof mysqli) {
+if (is_db_conn($conn)) {
     $q = $conn->query("SELECT * FROM students");
-    $totalStudents = ($q && $q instanceof mysqli_result) ? $q->num_rows : 0;
+    $totalStudents = is_db_result($q) ? $q->num_rows : 0;
 
     $q = $conn->query("SELECT * FROM classes");
-    $totalClasses = ($q && $q instanceof mysqli_result) ? $q->num_rows : 0;
+    $totalClasses = is_db_result($q) ? $q->num_rows : 0;
 
     $q = $conn->query("SELECT * FROM subjects");
-    $totalSubjects = ($q && $q instanceof mysqli_result) ? $q->num_rows : 0;
+    $totalSubjects = is_db_result($q) ? $q->num_rows : 0;
 
     $q = $conn->query("SELECT * FROM results");
-    $totalResults = ($q && $q instanceof mysqli_result) ? $q->num_rows : 0;
+    $totalResults = is_db_result($q) ? $q->num_rows : 0;
 }
 ?>
 <!-- Info boxes -->
@@ -102,10 +102,10 @@ if ($conn instanceof mysqli) {
                     </thead>
                     <tbody>
                       <?php
-                      $recent = ($conn instanceof mysqli)
+                      $recent = is_db_conn($conn)
                         ? $conn->query("SELECT r.*, concat(s.firstname,' ',s.middlename,' ',s.lastname) as name, s.student_code, concat(c.level,'-',c.section) as class FROM results r INNER JOIN classes c ON c.id = r.class_id INNER JOIN students s ON s.id = r.student_id ORDER BY r.date_created DESC LIMIT 5")
                         : false;
-                      if ($recent && $recent instanceof mysqli_result && $recent->num_rows > 0):
+                      if (is_db_result($recent) && $recent->num_rows > 0):
                         while ($row = $recent->fetch_assoc()):
                       ?>
                       <tr>

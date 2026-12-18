@@ -27,8 +27,8 @@
 				<tbody>
 					<?php
 					$i = 1;
-					$qry = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM subjects order by unix_timestamp(date_created) desc ") : false;
-					if($qry && $qry instanceof mysqli_result):
+					$qry = is_db_conn($conn) ? $conn->query("SELECT * FROM subjects order by unix_timestamp(date_created) desc ") : false;
+					if(is_db_result($qry)):
 					while($row= $qry->fetch_assoc()):
 					?>
 					<tr>

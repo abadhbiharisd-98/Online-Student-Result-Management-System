@@ -9,11 +9,11 @@ if (isset($_SESSION['login_id'])) {
 include('./db_connect.php');
 ob_start();
 $db_ready = false;
-if ($conn instanceof mysqli) {
+if (is_db_conn($conn)) {
     $cls_chk = $conn->query("SHOW TABLES LIKE 'classes'");
     $system_qry = $conn->query("SELECT * FROM system_settings LIMIT 1");
-    if ($system_qry && $system_qry instanceof mysqli_result) {
-        if ($cls_chk && $cls_chk instanceof mysqli_result && $cls_chk->num_rows > 0) {
+    if (is_db_result($system_qry)) {
+        if (is_db_result($cls_chk) && $cls_chk->num_rows > 0) {
             $db_ready = true;
         }
         if ($system_qry->num_rows > 0) {

@@ -1,13 +1,34 @@
 <?php
 /**
- * Database Connection Manager for Render + Aiven Cloud MySQL & PHP 8.x
+ * Database Connection Manager for Render + Cloudflare D1 (SQLite REST API) & MySQL fallback
  */
 
 mysqli_report(MYSQLI_REPORT_OFF);
+require_once __DIR__ . '/d1_driver.php';
+
+if (!function_exists('is_db_conn')) {
+    function is_db_conn($c): bool
+    {
+        return ($c instanceof mysqli && !$c->connect_errno)
+            || ($c instanceof D1Connection && $c->connect_errno === 0);
+    }
+}
+
+if (!function_exists('is_db_result')) {
+    function is_db_result($r): bool
+    {
+        return ($r instanceof mysqli_result) || ($r instanceof D1Result);
+    }
+}
 
 if (!class_exists('DatabaseConnection')) {
     class DatabaseConnection
     {
+        private string $driver = 'mysql';
+        private string $cfAccountId = '';
+        private string $cfDatabaseId = '';
+        private string $cfApiToken = '';
+
         private string $host;
         private int $port;
         private string $username;
@@ -17,12 +38,41 @@ if (!class_exists('DatabaseConnection')) {
         private ?string $sslCa;
         private string $baseUrl;
         private array $envSources = [];
-        private ?mysqli $conn = null;
+        /** @var mysqli|D1Connection|null */
+        private $conn = null;
         private ?string $lastError = null;
         private ?int $lastErrno = null;
 
         public function __construct()
         {
+            $this->cfAccountId  = $this->readFirstEnv(['CF_ACCOUNT_ID', 'CLOUDFLARE_ACCOUNT_ID'], '');
+            $this->cfDatabaseId = $this->readFirstEnv(['CF_D1_DATABASE_ID', 'CLOUDFLARE_D1_DATABASE_ID'], '');
+            $this->cfApiToken   = $this->readFirstEnv(['CF_API_TOKEN', 'CLOUDFLARE_API_TOKEN'], '');
+
+            $forcedDriver = strtolower(trim($this->readFirstEnv(['DB_DRIVER'], '')));
+            if ($forcedDriver === 'd1' || ($forcedDriver !== 'mysql' && $this->cfAccountId !== '' && $this->cfDatabaseId !== '' && $this->cfApiToken !== '')) {
+                $this->driver = 'd1';
+                $this->host = 'api.cloudflare.com';
+                $this->port = 443;
+                $this->username = 'cloudflare-d1';
+                $this->password = '';
+                $this->database = $this->cfDatabaseId !== '' ? $this->cfDatabaseId : 'not-set';
+                $this->useSsl = true;
+                $this->sslCa = null;
+                $this->envSources = [
+                    'driver' => 'cloudflare-d1',
+                    'CF_ACCOUNT_ID' => $this->cfAccountId !== '' ? 'set' : 'missing',
+                    'CF_D1_DATABASE_ID' => $this->cfDatabaseId !== '' ? 'set' : 'missing',
+                    'CF_API_TOKEN' => $this->cfApiToken !== '' ? 'set' : 'missing',
+                ];
+                $this->baseUrl = $this->resolveBaseUrl();
+                if (!defined('BASE_URL')) {
+                    define('BASE_URL', $this->baseUrl);
+                }
+                return;
+            }
+
+            $this->driver = 'mysql';
             $uri = $this->readFirstEnv(['DATABASE_URL', 'MYSQL_URL', 'AIVEN_MYSQL_URI', 'DB_URL'], '');
             $parsed = [];
             if ($uri !== '') {
@@ -55,7 +105,6 @@ if (!class_exists('DatabaseConnection')) {
             } elseif (isset($parsed['query']) && stripos($parsed['query'], 'ssl-mode=REQUIRED') !== false) {
                 $this->useSsl = true;
             } else {
-                // Auto-enable SSL for non-local cloud hosts (e.g., Aiven MySQL)
                 $this->useSsl = !in_array(strtolower($this->host), ['localhost', '127.0.0.1', '::1'], true);
             }
 
@@ -128,15 +177,30 @@ if (!class_exists('DatabaseConnection')) {
             }
 
             $host = $_SERVER['HTTP_HOST'] ?? 'localhost';
-            // Strip internal Render port :10000 if ever forwarded
             $host = preg_replace('/:10000$/', '', $host);
 
             return $proto . '://' . $host;
         }
 
-        public function connect(): ?mysqli
+        public function connect()
         {
-            if ($this->conn instanceof mysqli) {
+            if (is_db_conn($this->conn)) {
+                return $this->conn;
+            }
+
+            if ($this->driver === 'd1') {
+                if ($this->cfAccountId === '' || $this->cfDatabaseId === '' || $this->cfApiToken === '') {
+                    $this->lastErrno = 401;
+                    $this->lastError = 'Cloudflare D1 environment variables (CF_ACCOUNT_ID, CF_D1_DATABASE_ID, CF_API_TOKEN) are incomplete.';
+                    return null;
+                }
+                $d1 = new D1Connection($this->cfAccountId, $this->cfDatabaseId, $this->cfApiToken);
+                if (!$d1->ping()) {
+                    $this->lastErrno = $d1->errno ?: 500;
+                    $this->lastError = $d1->error ?: 'Failed to reach Cloudflare D1 API.';
+                    return null;
+                }
+                $this->conn = $d1;
                 return $this->conn;
             }
 
@@ -202,8 +266,6 @@ if (!class_exists('DatabaseConnection')) {
 
             @$mysqli->set_charset('utf8mb4');
 
-            // If connected to shared defaultdb that belongs to other apps (missing OSRS 'classes' table),
-            // automatically switch to dedicated 'osrs_db' if it already exists on the server.
             if (strtolower($this->database) === 'defaultdb') {
                 $chkClasses = @$mysqli->query("SHOW TABLES LIKE 'classes'");
                 $hasClasses = ($chkClasses && $chkClasses instanceof mysqli_result && $chkClasses->num_rows > 0);
@@ -223,6 +285,9 @@ if (!class_exists('DatabaseConnection')) {
 
         public function connectServerOnly(): ?mysqli
         {
+            if ($this->driver === 'd1') {
+                return null;
+            }
             $mysqli = mysqli_init();
             if (!$mysqli) {
                 return null;
@@ -251,6 +316,7 @@ if (!class_exists('DatabaseConnection')) {
             return null;
         }
 
+        public function getDriver(): string { return $this->driver; }
         public function getHost(): string { return $this->host; }
         public function getPort(): int { return $this->port; }
         public function getDatabase(): string { return $this->database; }
@@ -267,9 +333,9 @@ if (!isset($dbManager) || !($dbManager instanceof DatabaseConnection)) {
     $dbManager = new DatabaseConnection();
 }
 
-if (!isset($conn) || !($conn instanceof mysqli) || @$conn->connect_errno) {
+if (!is_db_conn($conn ?? null)) {
     $conn = $dbManager->connect();
 }
 
-$db_connected = ($conn instanceof mysqli && !$conn->connect_errno);
-$db_error     = $db_connected ? null : ($dbManager->getLastError() ?? 'Unable to connect to MySQL server.');
+$db_connected = is_db_conn($conn);
+$db_error     = $db_connected ? null : ($dbManager->getLastError() ?? 'Unable to connect to database.');

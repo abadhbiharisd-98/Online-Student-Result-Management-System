@@ -36,11 +36,11 @@
 					if(isset($_SESSION['rs_id'])){
 						$where = " where r.student_id = ".intval($_SESSION['rs_id'])." ";
 					}
-					$qry = ($conn instanceof mysqli) ? $conn->query("SELECT r.*,concat(s.firstname,' ',s.middlename,' ',s.lastname) as name,s.student_code,concat(c.level,'-',c.section) as class FROM results r inner join classes c on c.id = r.class_id inner join students s on s.id = r.student_id $where order by unix_timestamp(r.date_created) desc ") : false;
-					if($qry && $qry instanceof mysqli_result):
+					$qry = is_db_conn($conn) ? $conn->query("SELECT r.*,concat(s.firstname,' ',s.middlename,' ',s.lastname) as name,s.student_code,concat(c.level,'-',c.section) as class FROM results r inner join classes c on c.id = r.class_id inner join students s on s.id = r.student_id $where order by unix_timestamp(r.date_created) desc ") : false;
+					if(is_db_result($qry)):
 					while($row= $qry->fetch_assoc()):
 						$sub_q = $conn->query("SELECT * FROM result_items where result_id =".intval($row['id']));
-						$subjects = ($sub_q && $sub_q instanceof mysqli_result) ? $sub_q->num_rows : 0;
+						$subjects = is_db_result($sub_q) ? $sub_q->num_rows : 0;
 					?>
 					<tr>
 						<th class="text-center"><?php echo $i++ ?></th>

@@ -9,8 +9,8 @@ if (!isset($_SESSION['login_id'])) {
 include 'db_connect.php';
 ob_start();
 if (!isset($_SESSION['system'])) {
-    $system_qry = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM system_settings LIMIT 1") : false;
-    if ($system_qry && $system_qry instanceof mysqli_result && $system_qry->num_rows > 0) {
+    $system_qry = is_db_conn($conn) ? $conn->query("SELECT * FROM system_settings LIMIT 1") : false;
+    if (is_db_result($system_qry) && $system_qry->num_rows > 0) {
         $system = $system_qry->fetch_array();
         if (is_array($system)) {
             foreach ($system as $k => $v) {

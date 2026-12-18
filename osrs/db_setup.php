@@ -16,14 +16,17 @@ $expectedTables = [
 ];
 
 $sqlFilePath = __DIR__ . '/database/osrs_db.sql';
+$d1SqlFilePath = __DIR__ . '/database/osrs_d1.sql';
 
 /**
  * Inspect current database health, SSL status, tables, and admin user.
  */
-function inspectDatabaseHealth(?mysqli $conn, DatabaseConnection $dbManager, array $expectedTables): array
+function inspectDatabaseHealth($conn, DatabaseConnection $dbManager, array $expectedTables): array
 {
+    $driver = $dbManager->getDriver();
     $health = [
         'status' => 'error',
+        'driver' => $driver,
         'php_version' => PHP_VERSION,
         'db_connected' => false,
         'host' => $dbManager->getHost(),
@@ -43,29 +46,35 @@ function inspectDatabaseHealth(?mysqli $conn, DatabaseConnection $dbManager, arr
         'error' => $dbManager->getLastError(),
     ];
 
-    if (!($conn instanceof mysqli) || $conn->connect_errno) {
+    if (!is_db_conn($conn)) {
         return $health;
     }
 
     $health['db_connected'] = true;
     $health['server_version'] = $conn->server_info ?? null;
 
-    $sslRes = $conn->query("SHOW STATUS LIKE 'Ssl_cipher'");
-    if ($sslRes && $sslRes instanceof mysqli_result) {
-        $row = $sslRes->fetch_assoc();
-        $cipher = $row['Value'] ?? '';
-        $health['ssl_cipher'] = $cipher !== '' ? $cipher : null;
-        $health['ssl_active'] = ($cipher !== '');
+    if ($driver === 'd1') {
+        $health['ssl_active'] = true;
+        $health['ssl_cipher'] = 'HTTPS TLS 1.3 (Cloudflare D1 API)';
+    } else {
+        $sslRes = $conn->query("SHOW STATUS LIKE 'Ssl_cipher'");
+        if (is_db_result($sslRes)) {
+            $row = $sslRes->fetch_assoc();
+            $cipher = $row['Value'] ?? '';
+            $health['ssl_cipher'] = $cipher !== '' ? $cipher : null;
+            $health['ssl_active'] = ($cipher !== '');
+        }
     }
 
     $tblRes = $conn->query("SHOW TABLES");
     $existingTables = [];
-    if ($tblRes && $tblRes instanceof mysqli_result) {
+    if (is_db_result($tblRes)) {
         while ($row = $tblRes->fetch_row()) {
             $tblName = $row[0];
             $existingTables[] = $tblName;
-            $cntRes = $conn->query("SELECT COUNT(*) AS cnt FROM `" . $conn->real_escape_string($tblName) . "`");
-            if ($cntRes && $cntRes instanceof mysqli_result) {
+            $safeTbl = str_replace('`', '', $tblName);
+            $cntRes = $conn->query("SELECT COUNT(*) AS cnt FROM `{$safeTbl}`");
+            if (is_db_result($cntRes)) {
                 $cntRow = $cntRes->fetch_assoc();
                 $health['table_counts'][$tblName] = (int)($cntRow['cnt'] ?? 0);
             }
@@ -77,7 +86,7 @@ function inspectDatabaseHealth(?mysqli $conn, DatabaseConnection $dbManager, arr
 
     if (in_array('users', $existingTables, true)) {
         $admRes = $conn->query("SELECT id, username, firstname, lastname, type FROM users WHERE username = 'admin' AND type = 1 LIMIT 1");
-        if ($admRes && $admRes instanceof mysqli_result && $admRes->num_rows > 0) {
+        if (is_db_result($admRes) && $admRes->num_rows > 0) {
             $adm = $admRes->fetch_assoc();
             $health['admin_exists'] = true;
             $health['admin_username'] = $adm['username'] ?? 'admin';
@@ -247,74 +256,101 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'impor
     $errors = [];
     $executed = 0;
 
-    $setupConn = ($conn instanceof mysqli && !$conn->connect_errno) ? $conn : $dbManager->connectServerOnly();
-
-    if (!($setupConn instanceof mysqli) || $setupConn->connect_errno) {
-        $errors[] = 'Database connection is not active: ' . ($dbManager->getLastError() ?? 'Unknown error');
-    } elseif (!is_file($sqlFilePath)) {
-        $errors[] = 'SQL dump file not found at: ' . $sqlFilePath;
-    } else {
-        if ($setupConn->query("CREATE DATABASE IF NOT EXISTS `{$targetDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")) {
-            $logs[] = "Ensured database `{$targetDb}` exists.";
+    if ($dbManager->getDriver() === 'd1') {
+        if (!($conn instanceof D1Connection)) {
+            $errors[] = 'Cloudflare D1 connection is not active: ' . ($dbManager->getLastError() ?? 'Unknown error');
+        } elseif (!is_file($d1SqlFilePath)) {
+            $errors[] = 'D1 SQL dump file not found at: ' . $d1SqlFilePath;
         } else {
-            $errors[] = "Could not create database `{$targetDb}`: {$setupConn->error}";
-        }
-
-        if (empty($errors) && !$setupConn->select_db($targetDb)) {
-            $errors[] = "Could not select database `{$targetDb}`: {$setupConn->error}";
-        }
-
-        $rawSql = empty($errors) ? file_get_contents($sqlFilePath) : false;
-        if (empty($errors) && ($rawSql === false || trim($rawSql) === '')) {
-            $errors[] = 'SQL dump file is empty or unreadable.';
-        } elseif (empty($errors)) {
-            $statements = prepareStatementsForAiven(parseSqlStatements($rawSql));
-
-            @$setupConn->query("SET FOREIGN_KEY_CHECKS = 0");
-            @$setupConn->query("SET SESSION sql_require_primary_key = 0");
-            $logs[] = 'Enabled SET FOREIGN_KEY_CHECKS = 0 for clean import.';
-
-            if ($dropExisting) {
-                foreach (array_reverse($expectedTables) as $tbl) {
-                    if ($setupConn->query("DROP TABLE IF EXISTS `{$tbl}`")) {
-                        $logs[] = "Dropped existing table `{$tbl}` in `{$targetDb}` (if present).";
-                    }
-                }
-            }
-
+            $rawSql = file_get_contents($d1SqlFilePath);
+            $statements = parseSqlStatements((string)$rawSql);
             foreach ($statements as $stmt) {
-                $ok = @$setupConn->query($stmt);
-                if ($ok) {
+                if (!$dropExisting && preg_match('/^DROP\s+TABLE/i', $stmt)) {
+                    continue;
+                }
+                $ok = $conn->executeRaw($stmt);
+                if ($ok !== false) {
                     $executed++;
                     if (preg_match('/^CREATE\s+TABLE\s+`?([a-zA-Z0-9_]+)`?/i', $stmt, $m)) {
-                        $logs[] = "Created table `{$m[1]}`.";
+                        $logs[] = "Created D1 table `{$m[1]}`.";
                     } elseif (preg_match('/^INSERT\s+INTO\s+`?([a-zA-Z0-9_]+)`?/i', $stmt, $m)) {
                         $logs[] = "Inserted seed rows into `{$m[1]}`.";
                     }
                 } else {
-                    if ($setupConn->errno === 1068) {
-                        $executed++;
-                        continue;
-                    }
-                    if (!$dropExisting && $setupConn->errno === 1050) {
-                        $logs[] = 'Skipped existing table (already exists).';
-                        continue;
-                    }
-                    $errors[] = "SQL Error ({$setupConn->errno}): {$setupConn->error} — Statement: " . substr($stmt, 0, 120);
+                    $errors[] = "D1 SQL Error ({$conn->errno}): {$conn->error} — Statement: " . substr($stmt, 0, 120);
                 }
             }
+        }
+    } else {
+        $setupConn = ($conn instanceof mysqli && !$conn->connect_errno) ? $conn : $dbManager->connectServerOnly();
 
-            @$setupConn->query("SET FOREIGN_KEY_CHECKS = 1");
-            $logs[] = 'Restored SET FOREIGN_KEY_CHECKS = 1.';
-            $dbManager = new DatabaseConnection();
-            $conn = $dbManager->connect();
+        if (!($setupConn instanceof mysqli) || $setupConn->connect_errno) {
+            $errors[] = 'Database connection is not active: ' . ($dbManager->getLastError() ?? 'Unknown error');
+        } elseif (!is_file($sqlFilePath)) {
+            $errors[] = 'SQL dump file not found at: ' . $sqlFilePath;
+        } else {
+            if ($setupConn->query("CREATE DATABASE IF NOT EXISTS `{$targetDb}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci")) {
+                $logs[] = "Ensured database `{$targetDb}` exists.";
+            } else {
+                $errors[] = "Could not create database `{$targetDb}`: {$setupConn->error}";
+            }
+
+            if (empty($errors) && !$setupConn->select_db($targetDb)) {
+                $errors[] = "Could not select database `{$targetDb}`: {$setupConn->error}";
+            }
+
+            $rawSql = empty($errors) ? file_get_contents($sqlFilePath) : false;
+            if (empty($errors) && ($rawSql === false || trim($rawSql) === '')) {
+                $errors[] = 'SQL dump file is empty or unreadable.';
+            } elseif (empty($errors)) {
+                $statements = prepareStatementsForAiven(parseSqlStatements($rawSql));
+
+                @$setupConn->query("SET FOREIGN_KEY_CHECKS = 0");
+                @$setupConn->query("SET SESSION sql_require_primary_key = 0");
+                $logs[] = 'Enabled SET FOREIGN_KEY_CHECKS = 0 for clean import.';
+
+                if ($dropExisting) {
+                    foreach (array_reverse($expectedTables) as $tbl) {
+                        if ($setupConn->query("DROP TABLE IF EXISTS `{$tbl}`")) {
+                            $logs[] = "Dropped existing table `{$tbl}` in `{$targetDb}` (if present).";
+                        }
+                    }
+                }
+
+                foreach ($statements as $stmt) {
+                    $ok = @$setupConn->query($stmt);
+                    if ($ok) {
+                        $executed++;
+                        if (preg_match('/^CREATE\s+TABLE\s+`?([a-zA-Z0-9_]+)`?/i', $stmt, $m)) {
+                            $logs[] = "Created table `{$m[1]}`.";
+                        } elseif (preg_match('/^INSERT\s+INTO\s+`?([a-zA-Z0-9_]+)`?/i', $stmt, $m)) {
+                            $logs[] = "Inserted seed rows into `{$m[1]}`.";
+                        }
+                    } else {
+                        if ($setupConn->errno === 1068) {
+                            $executed++;
+                            continue;
+                        }
+                        if (!$dropExisting && $setupConn->errno === 1050) {
+                            $logs[] = 'Skipped existing table (already exists).';
+                            continue;
+                        }
+                        $errors[] = "SQL Error ({$setupConn->errno}): {$setupConn->error} — Statement: " . substr($stmt, 0, 120);
+                    }
+                }
+
+                @$setupConn->query("SET FOREIGN_KEY_CHECKS = 1");
+                $logs[] = 'Restored SET FOREIGN_KEY_CHECKS = 1.';
+                $dbManager = new DatabaseConnection();
+                $conn = $dbManager->connect();
+            }
         }
     }
 
     $importResult = [
         'success' => empty($errors),
         'executed' => $executed,
-        'target_db' => $targetDb,
+        'target_db' => ($dbManager->getDriver() === 'd1') ? $dbManager->getDatabase() : $targetDb,
         'logs' => $logs,
         'errors' => $errors,
     ];
@@ -322,6 +358,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'impor
 
 $health = inspectDatabaseHealth($conn, $dbManager, $expectedTables);
 $sharedDefaultDbWarning = (
+    $dbManager->getDriver() !== 'd1' &&
     strtolower($health['database'] ?? '') === 'defaultdb' &&
     count($health['tables']) > 10 &&
     !empty($health['missing_tables'])
@@ -351,8 +388,8 @@ $sharedDefaultDbWarning = (
 <div class="setup-card">
     <div class="setup-header d-flex justify-content-between align-items-center flex-wrap">
         <div>
-            <h3 class="mb-1 font-weight-bold"><i class="fas fa-database mr-2"></i>Aiven MySQL Setup &amp; Health Check</h3>
-            <p class="mb-0 text-light small">Online Student Result Management System — Render + Aiven Cloud Installer</p>
+            <h3 class="mb-1 font-weight-bold"><i class="fas fa-database mr-2"></i><?php echo ($health['driver'] ?? 'mysql') === 'd1' ? 'Cloudflare D1 Setup &amp; Health Check' : 'Cloud Database Setup &amp; Health Check'; ?></h3>
+            <p class="mb-0 text-light small">Online Student Result Management System — Render + <?php echo ($health['driver'] ?? 'mysql') === 'd1' ? 'Cloudflare D1' : 'MySQL'; ?> Installer</p>
         </div>
         <div class="mt-2 mt-md-0">
             <?php if ($health['status'] === 'ok'): ?>
@@ -500,10 +537,12 @@ $sharedDefaultDbWarning = (
         <div class="d-flex flex-wrap align-items-center justify-content-between border-top pt-3">
             <form method="post" class="mb-2 mb-md-0">
                 <input type="hidden" name="action" value="import_db">
+                <?php if ($dbManager->getDriver() !== 'd1'): ?>
                 <div class="form-group mb-2">
                     <label for="target_db" class="small font-weight-bold mb-1">Target Database Name (auto-created if missing):</label>
                     <input type="text" class="form-control form-control-sm" style="max-width: 260px;" id="target_db" name="target_db" value="osrs_db" required>
                 </div>
+                <?php endif; ?>
                 <div class="form-check mb-2">
                     <input class="form-check-input" type="checkbox" name="drop_existing" value="1" id="drop_existing" checked>
                     <label class="form-check-label small" for="drop_existing">

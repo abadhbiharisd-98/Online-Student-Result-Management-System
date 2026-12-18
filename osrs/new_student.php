@@ -53,8 +53,8 @@
                 <select name="class_id" id="" class="form-control select2 select2-sm" required>
                   <option></option> 
                   <?php 
-                        $classes = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM classes order by level asc,section asc ") : false;
-                        if($classes && $classes instanceof mysqli_result):
+                        $classes = is_db_conn($conn) ? $conn->query("SELECT * FROM classes order by level asc,section asc ") : false;
+                        if(is_db_result($classes)):
                         while($row = $classes->fetch_array()):
                   ?>
                         <option value="<?php echo $row['id'] ?>" <?php echo isset($class_id) && $class_id == $row['id'] ? "selected" : '' ?>><?php echo ucwords($row['level'].'-'.$row['section']) ?></option>

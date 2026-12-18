@@ -1,6 +1,6 @@
-# Online Student Result Management System (Render + Aiven MySQL Ready)
+# Online Student Result Management System (Render + Cloudflare D1 Ready)
 
-A PHP 8.2 / MySQLi web application for managing classes, subjects, students, and academic results, upgraded for **Docker deployment on Render** and **SSL-enforced Aiven Cloud MySQL**.
+A PHP 8.2 web application for managing classes, subjects, students, and academic results, upgraded for **Docker deployment on Render** and **Cloudflare D1 (SQLite over REST API)** (with optional MySQL fallback).
 
 ---
 
@@ -19,53 +19,30 @@ A PHP 8.2 / MySQLi web application for managing classes, subjects, students, and
 - **Username:** `admin`
 - **Password:** `admin123`
 
-### Sample Student IDs (from `osrs/database/osrs_db.sql`)
+### Sample Student IDs (from `osrs/database/osrs_d1.sql`)
 - `62314` — John D Smith
 - `1415` — Claire G Blake
 
 ---
 
-## Aiven Cloud MySQL Environment Variables (Render)
+## Cloudflare D1 Environment Variables (Render)
 
-Configure these environment variables in your Render Web Service (or during `render.yaml` Blueprint creation):
+Configure these environment variables in your Render Web Service (**Environment** tab):
 
-| Variable | Example / Default | Description |
-| --- | --- | --- |
-| `DB_SERVER` | `mysql-xxxx.aivencloud.com` | Aiven MySQL hostname |
-| `DB_PORT` | `26284` | Aiven MySQL custom 5-digit port |
-| `DB_USERNAME` | `avnadmin` | Aiven MySQL username |
-| `DB_PASSWORD` | `<your-aiven-password>` | Aiven MySQL password |
-| `DB_NAME` | `defaultdb` | Target database name in Aiven |
-| `DB_SSL` | `true` | Enables `mysqli_init()` + `MYSQLI_CLIENT_SSL` |
-| `BASE_URL` | `https://online-student-result-management-system.onrender.com` | Public HTTPS URL of your Render app |
+| Variable | Description |
+| --- | --- |
+| `CF_API_TOKEN` | Cloudflare API Token with D1 Edit permission |
+| `CF_ACCOUNT_ID` | Your Cloudflare Account ID |
+| `CF_D1_DATABASE_ID` | Your Cloudflare D1 Database UUID (`online-student-result-management-system`) |
+| `BASE_URL` | `https://online-student-result-management-system.onrender.com` |
 
-*(Optional)* `DB_SSL_CA`: Path or PEM contents of Aiven CA certificate if strict CA verification is desired.
+*(Note: When `CF_API_TOKEN`, `CF_ACCOUNT_ID`, and `CF_D1_DATABASE_ID` are set, `osrs/db_connect.php` automatically activates the Cloudflare D1 driver (`osrs/d1_driver.php`).)*
 
 ---
 
-## Deployment & Setup Guide
+## Deployment & Migration Guide
 
-### 1. Create Aiven Cloud MySQL Service
-1. Log in to [Aiven Console](https://console.aiven.io/) and create a **MySQL** service.
-2. Copy the **Host**, **Port** (e.g., `26284`), **User** (`avnadmin`), **Password**, and **Database Name** (`defaultdb`).
-
-### 2. Deploy on Render using `render.yaml` / `Dockerfile`
-1. Push this repository to GitHub (branch `main`).
-2. In [Render Dashboard](https://dashboard.render.com/), click **New +** -> **Blueprint** (or **Web Service** -> Docker) and connect `Online-Student-Result-Management-System`.
-3. Fill in the environment variables (`DB_SERVER`, `DB_PORT`, `DB_USERNAME`, `DB_PASSWORD`, `DB_NAME`, `DB_SSL=true`, `BASE_URL`).
-4. Deploy the service. Render builds the `php:8.2-apache` Docker image, binds Apache dynamically to `$PORT`, and applies reverse-proxy safe settings (`UseCanonicalName Off`, `UseCanonicalPhysicalPort Off`, `AllowOverride All`).
-
-### 3. Import Database in 1 Click
-1. Open `<LIVE_URL>/db_setup.php` in your browser.
-2. Verify the **Connection Health Status** shows **Connected** with **SSL Encryption Active**.
-3. Click **1-Click Import Database** to import `osrs/database/osrs_db.sql` (automatically handles `SET FOREIGN_KEY_CHECKS=0` and Aiven's `sql_require_primary_key=ON`).
-4. Click **Go to Admin Login** and sign in with `admin` / `admin123`.
-
----
-
-## Key Upgrades Implemented
-
-- **PHP 8.2 & Safe Initialization (`osrs/db_connect.php`):** `DatabaseConnection` initializes configuration inside `__construct()`, reads Render env vars, supports 5-digit ports, enables MySQLi SSL (`MYSQLI_CLIENT_SSL`), and disables strict exception crashes on empty databases.
-- **Empty-DB & Null-Check Guards:** Updated `index.php`, `login.php`, `student_results.php`, `admin_class.php`, and list/manage views to check `if ($qry && $qry instanceof mysqli_result)` before reading results.
-- **Render Reverse Proxy & Port 10000 Fix:** `Dockerfile`, `start.sh`, and `osrs/.htaccess` configure Apache on dynamic `$PORT`, disable canonical port leakage (`:10000`), and use direct file routing (`login.php`, `index.php?page=home`).
-- **Original Backups Preserved:** Every modified PHP file has a `.original` backup alongside it inside `osrs/`.
+1. Create a Cloudflare D1 database (e.g., `online-student-result-management-system`) and generate a Cloudflare API Token with **D1 Edit** access.
+2. Add `CF_API_TOKEN`, `CF_ACCOUNT_ID`, `CF_D1_DATABASE_ID`, and `BASE_URL` in Render Dashboard -> **Environment**.
+3. Open `<LIVE_URL>/db_setup.php` to verify Cloudflare D1 connection health or click **Create DB & 1-Click Import** to seed `osrs/database/osrs_d1.sql`.
+4. Log in at `<LIVE_URL>/login.php` with `admin` / `admin123`.

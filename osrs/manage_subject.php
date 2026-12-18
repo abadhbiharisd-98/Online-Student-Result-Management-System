@@ -1,8 +1,8 @@
 <?php
 include 'db_connect.php';
 if(isset($_GET['id'])){
-	$res = ($conn instanceof mysqli) ? $conn->query("SELECT * FROM subjects where id=".intval($_GET['id'])) : false;
-	if($res && $res instanceof mysqli_result && $res->num_rows > 0){
+	$res = is_db_conn($conn) ? $conn->query("SELECT * FROM subjects where id=".intval($_GET['id'])) : false;
+	if(is_db_result($res) && $res->num_rows > 0){
 		$qry = $res->fetch_array();
 		if(is_array($qry)){
 			foreach($qry as $k => $v){

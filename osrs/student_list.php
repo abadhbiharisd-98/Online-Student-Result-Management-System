@@ -27,8 +27,8 @@
 				<tbody>
 					<?php
 					$i = 1;
-					$qry = ($conn instanceof mysqli) ? $conn->query("SELECT s.*,concat(c.level,'-',c.section) as class,concat(firstname,' ',middlename,' ',lastname) as name FROM students s inner join classes c on c.id = s.class_id order by concat(firstname,' ',middlename,' ',lastname) asc  ") : false;
-					if($qry && $qry instanceof mysqli_result):
+					$qry = is_db_conn($conn) ? $conn->query("SELECT s.*,concat(c.level,'-',c.section) as class,concat(firstname,' ',middlename,' ',lastname) as name FROM students s inner join classes c on c.id = s.class_id order by concat(firstname,' ',middlename,' ',lastname) asc  ") : false;
+					if(is_db_result($qry)):
 					while($row= $qry->fetch_assoc()):
 					?>
 					<tr>

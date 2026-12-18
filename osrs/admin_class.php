@@ -6,18 +6,18 @@ ini_set('display_errors', 0);
 
 class Action
 {
-    private ?mysqli $db = null;
+    private $db = null;
 
     public function __construct()
     {
         ob_start();
         include 'db_connect.php';
-        $this->db = ($conn instanceof mysqli && !$conn->connect_errno) ? $conn : null;
+        $this->db = is_db_conn($conn ?? null) ? $conn : null;
     }
 
     public function __destruct()
     {
-        if ($this->db instanceof mysqli) {
+        if (is_db_conn($this->db)) {
             @$this->db->close();
         }
         if (ob_get_level() > 0) {
@@ -36,18 +36,18 @@ class Action
 
     private function escape(string $val): string
     {
-        return $this->db instanceof mysqli ? $this->db->real_escape_string($val) : addslashes($val);
+        return is_db_conn($this->db) ? $this->db->real_escape_string($val) : str_replace("'", "''", $val);
     }
 
     public function login()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 2;
         }
         $username = $this->escape($_POST['username'] ?? '');
         $password = (string)($_POST['password'] ?? '');
         $qry = $this->db->query("SELECT *,concat(firstname,' ',lastname) as name FROM users where username = '" . $username . "' and password = '" . md5($password) . "' and type= 1 ");
-        if ($qry && $qry instanceof mysqli_result && $qry->num_rows > 0) {
+        if (is_db_result($qry) && $qry->num_rows > 0) {
             $row = $qry->fetch_array();
             if (is_array($row)) {
                 foreach ($row as $key => $value) {
@@ -78,12 +78,12 @@ class Action
 
     public function login2()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 3;
         }
         $student_code = $this->escape($_POST['student_code'] ?? '');
         $qry = $this->db->query("SELECT *,concat(lastname,', ',firstname,' ',middlename) as name FROM students where student_code = '" . $student_code . "' ");
-        if ($qry && $qry instanceof mysqli_result && $qry->num_rows > 0) {
+        if (is_db_result($qry) && $qry->num_rows > 0) {
             $row = $qry->fetch_array();
             if (is_array($row)) {
                 foreach ($row as $key => $value) {
@@ -99,7 +99,7 @@ class Action
 
     public function save_user()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = $_POST['id'] ?? '';
@@ -119,11 +119,11 @@ class Action
             }
         }
         if (!empty($cpass) && !empty($password)) {
-            $data .= ", password=md5('" . $this->escape((string)$password) . "') ";
+            $data .= ", password='" . md5((string)$password) . "' ";
         }
         if (!empty($email)) {
             $chk = $this->db->query("SELECT * FROM users where email ='$email' " . (!empty($id) ? " and id != " . intval($id) . " " : ''));
-            if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+            if (is_db_result($chk) && $chk->num_rows > 0) {
                 return 2;
             }
         }
@@ -148,7 +148,7 @@ class Action
 
     public function signup()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = $_POST['id'] ?? '';
@@ -174,7 +174,7 @@ class Action
 
         if (!empty($email)) {
             $chk = $this->db->query("SELECT * FROM users where email ='$email' " . (!empty($id) ? " and id != " . intval($id) . " " : ''));
-            if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+            if (is_db_result($chk) && $chk->num_rows > 0) {
                 return 2;
             }
         }
@@ -208,7 +208,7 @@ class Action
 
     public function update_user()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = $_POST['id'] ?? '';
@@ -240,7 +240,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM users where username ='$username' " . (!empty($id) ? " and id != " . intval($id) . " " : ''));
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             return 2;
         }
         if (empty($id)) {
@@ -265,7 +265,7 @@ class Action
 
     public function delete_user()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -278,7 +278,7 @@ class Action
 
     public function save_system_settings()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $data = '';
@@ -301,7 +301,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM system_settings");
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             $row = $chk->fetch_array();
             $save = $this->db->query("UPDATE system_settings set $data where id =" . intval($row['id']));
         } else {
@@ -346,7 +346,7 @@ class Action
 
     public function save_class()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -365,7 +365,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM classes where level ='$level' and section = '$section' and id != '$id' ");
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             return 2;
         }
         if (empty($id)) {
@@ -381,7 +381,7 @@ class Action
 
     public function delete_class()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -394,7 +394,7 @@ class Action
 
     public function save_subject()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -412,7 +412,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM subjects where subject_code ='$subject_code' and id != '$id' ");
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             return 2;
         }
         if (empty($id)) {
@@ -428,7 +428,7 @@ class Action
 
     public function delete_subject()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -441,7 +441,7 @@ class Action
 
     public function save_student()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -462,7 +462,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM students where student_code ='$student_code' and id != '$id' ");
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             return 2;
         }
         if (empty($id)) {
@@ -478,7 +478,7 @@ class Action
 
     public function delete_student()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -491,7 +491,7 @@ class Action
 
     public function save_result()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
@@ -512,7 +512,7 @@ class Action
             }
         }
         $chk = $this->db->query("SELECT * FROM results where student_id ='$student_id' and class_id='$class_id' and id != '$id' ");
-        if ($chk && $chk instanceof mysqli_result && $chk->num_rows > 0) {
+        if (is_db_result($chk) && $chk->num_rows > 0) {
             return 2;
         }
         if (empty($id)) {
@@ -538,7 +538,7 @@ class Action
 
     public function delete_result()
     {
-        if (!($this->db instanceof mysqli)) {
+        if (!is_db_conn($this->db)) {
             return 0;
         }
         $id = intval($_POST['id'] ?? 0);
